@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
 public class AppConfig {
 
   @Bean
-  public ChatClient chatClient(ChatClient.Builder chatClientBuilder) {
+public ChatClient chatClient(ChatClient.Builder chatClientBuilder) {
     return chatClientBuilder.build();
   }
 }

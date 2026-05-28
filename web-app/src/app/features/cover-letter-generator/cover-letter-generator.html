@@ -2,7 +2,7 @@
   <section class="generator__panel">
     <h1 id="generator-title">Build a tailored cover letter</h1>
 
-    <form class="generator__form" (ngSubmit)="onGenerate()" novalidate>
+    <form class="generator__form" [formGroup]="form" (ngSubmit)="onGenerate()" novalidate>
       <div class="field">
         <label class="field__label" for="resume-upload">Resume file</label>
         <input
@@ -21,7 +21,7 @@
         <textarea
           id="job-description"
           class="field__control field__control--textarea"
-          [formControl]="jobDescription"
+          formControlName="jobDescription"
           rows="10"
           placeholder="Paste the full job description here"
           aria-describedby="job-description-error"

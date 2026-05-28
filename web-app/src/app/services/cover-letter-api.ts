@@ -32,7 +32,6 @@ export class CoverLetterApi {
 
       let processedTextLength = 0;
       let buffer = '';
-      let eventDataLines: string[] = [];
 
       const subscription = this.http
         .request('POST', this.streamEndpoint, {
@@ -46,18 +45,12 @@ export class CoverLetterApi {
         })
         .subscribe({
           next: (event) => {
-            console.log('Event:', event);
             if (event.type === HttpEventType.DownloadProgress) {
               const partialText = (event as HttpDownloadProgressEvent).partialText ?? '';
               if (partialText.length > processedTextLength) {
                 const nextChunk = partialText.slice(processedTextLength);
                 processedTextLength = partialText.length;
-                ({ buffer, eventDataLines } = this.pushChunk(
-                  nextChunk,
-                  buffer,
-                  eventDataLines,
-                  subscriber,
-                ));
+                ({ buffer } = this.pushChunk(nextChunk, buffer, subscriber));
               }
               return;
             }
@@ -68,20 +61,15 @@ export class CoverLetterApi {
 
               if (body.length > processedTextLength) {
                 const nextChunk = body.slice(processedTextLength);
-                ({ buffer, eventDataLines } = this.pushChunk(
-                  nextChunk,
-                  buffer,
-                  eventDataLines,
-                  subscriber,
-                ));
+                ({ buffer } = this.pushChunk(nextChunk, buffer, subscriber));
               }
 
-              if (eventDataLines.length > 0) {
-                const payload = this.extractStreamPayload(eventDataLines.join('\n'));
-                if (payload !== null) {
-                  subscriber.next(payload);
-                }
+              // Flush last line in case stream ended without trailing newline.
+              const tailPayload = this.extractStreamPayload(buffer);
+              if (tailPayload !== null) {
+                subscriber.next(tailPayload);
               }
+
               subscriber.complete();
             }
           },
@@ -100,35 +88,21 @@ export class CoverLetterApi {
   private pushChunk(
     chunk: string,
     currentBuffer: string,
-    currentEventDataLines: string[],
     subscriber: StreamSubscriber,
-  ): { buffer: string; eventDataLines: string[] } {
+  ): { buffer: string } {
     let buffer = currentBuffer + chunk;
-    let eventDataLines = currentEventDataLines;
 
     const lines = buffer.split('\n');
     buffer = lines.pop() ?? '';
 
     for (const rawLine of lines) {
-      const line = rawLine.trimEnd();
-
-      if (line === '') {
-        if (eventDataLines.length > 0) {
-          const payload = this.extractStreamPayload(eventDataLines.join('\n'));
-          if (payload !== null) {
-            subscriber.next(payload);
-          }
-          eventDataLines = [];
-        }
-        continue;
-      }
-
-      if (line.startsWith('data:')) {
-        eventDataLines = [...eventDataLines, line.slice(5).trimStart()];
+      const payload = this.extractStreamPayload(rawLine);
+      if (payload !== null) {
+        subscriber.next(payload);
       }
     }
 
-    return { buffer, eventDataLines };
+    return { buffer };
   }
 
   private extractStreamPayload(rawData: string): string | null {
@@ -137,73 +111,20 @@ export class CoverLetterApi {
       return null;
     }
 
-    if (!this.looksLikeJson(trimmed)) {
-      return rawData;
-    }
+    // Support accidental SSE formatting too: data: {"text":"..."}
+    const normalized = trimmed.startsWith('data:')
+      ? trimmed.slice(5).trimStart()
+      : trimmed;
 
     try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      return this.pickTextFromUnknown(parsed) ?? rawData;
+      const parsed = JSON.parse(normalized) as unknown;
+      if (this.isRecord(parsed) && typeof parsed['text'] === 'string') {
+        return parsed['text'];
+      }
+      return null;
     } catch {
-      return rawData;
-    }
-  }
-
-  private looksLikeJson(value: string): boolean {
-    return (
-      (value.startsWith('{') && value.endsWith('}')) ||
-      (value.startsWith('[') && value.endsWith(']'))
-    );
-  }
-
-  private pickTextFromUnknown(value: unknown): string | null {
-    if (typeof value === 'string') {
-      return value;
-    }
-
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        const text = this.pickTextFromUnknown(item);
-        if (text) {
-          return text;
-        }
-      }
       return null;
     }
-
-    if (!this.isRecord(value)) {
-      return null;
-    }
-
-    const directText =
-      this.pickTextFromKey(value, 'data') ??
-      this.pickTextFromKey(value, 'content') ??
-      this.pickTextFromKey(value, 'text') ??
-      this.pickTextFromKey(value, 'value') ??
-      this.pickTextFromKey(value, 'chunk') ??
-      this.pickTextFromKey(value, 'message') ??
-      this.pickTextFromKey(value, 'delta') ??
-      this.pickTextFromKey(value, 'output');
-
-    if (directText) {
-      return directText;
-    }
-
-    for (const nestedValue of Object.values(value)) {
-      const text = this.pickTextFromUnknown(nestedValue);
-      if (text) {
-        return text;
-      }
-    }
-
-    return null;
-  }
-
-  private pickTextFromKey(record: Record<string, unknown>, key: string): string | null {
-    if (!(key in record)) {
-      return null;
-    }
-    return this.pickTextFromUnknown(record[key]);
   }
 
   private isRecord(value: unknown): value is Record<string, unknown> {

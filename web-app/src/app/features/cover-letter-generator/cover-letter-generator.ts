@@ -7,13 +7,17 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { FormControl, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Subscription } from 'rxjs';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { finalize } from 'rxjs';
 import { CoverLetterApi } from '../../services/cover-letter-api';
+
+type GeneratorForm = FormGroup<{
+  jobDescription: FormControl<string>;
+}>;
 
 @Component({
   selector: 'app-cover-letter-generator',
-  imports: [ReactiveFormsModule, FormsModule],
+  imports: [ReactiveFormsModule],
   templateUrl: './cover-letter-generator.html',
   styleUrl: './cover-letter-generator.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -22,16 +26,21 @@ export class CoverLetterGenerator {
   private readonly coverLetterApi = inject(CoverLetterApi);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly jobDescription = new FormControl('', {
-    nonNullable: true,
-    validators: [Validators.required],
+  protected readonly form: GeneratorForm = new FormGroup({
+    jobDescription: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required],
+    }),
   });
+
+  protected get jobDescription(): FormControl<string> {
+    return this.form.controls.jobDescription;
+  }
 
   protected readonly selectedFile = signal<File | null>(null);
   protected readonly generatedText = signal('');
   protected readonly errorMessage = signal('');
   protected readonly isGenerating = signal(false);
-  private activeStreamSubscription: Subscription | null = null;
 
   private readonly jobDescriptionText = toSignal(this.jobDescription.valueChanges, {
     initialValue: this.jobDescription.value,
@@ -41,9 +50,11 @@ export class CoverLetterGenerator {
     () => this.selectedFile()?.name ?? 'No file selected',
   );
 
-  protected readonly canGenerate = computed(
-    () => this.selectedFile() !== null && this.jobDescriptionText().trim().length > 0,
-  );
+  protected readonly canGenerate = computed(() => {
+    const hasFile = this.selectedFile() !== null;
+    const hasDescription = this.jobDescriptionText().trim().length > 0;
+    return hasFile && hasDescription && !this.isGenerating();
+  });
 
   protected onFileSelected(event: Event): void {
     const input = event.target;
@@ -51,11 +62,8 @@ export class CoverLetterGenerator {
       return;
     }
 
-    const files = input.files;
-    const selectedFile =
-      files == null ? null : typeof files.item === 'function' ? files.item(0) : (files[0] ?? null);
-
-    this.selectedFile.set(selectedFile);
+    const file = input.files?.item(0) ?? null;
+    this.selectedFile.set(file);
   }
 
   protected onGenerate(): void {
@@ -69,27 +77,24 @@ export class CoverLetterGenerator {
       return;
     }
 
-    this.activeStreamSubscription?.unsubscribe();
     this.generatedText.set('');
     this.errorMessage.set('');
     this.isGenerating.set(true);
 
-    this.activeStreamSubscription = this.coverLetterApi
+    this.coverLetterApi
       .generateCoverLetterStream(resume, this.jobDescription.value)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.isGenerating.set(false)),
+      )
       .subscribe({
         next: (chunk) => {
-          this.generatedText.update((currentText) => currentText + chunk.text);
+          this.generatedText.update((currentText) => currentText + chunk);
         },
         error: (error: unknown) => {
           const message =
             error instanceof Error ? error.message : 'Failed to generate cover letter';
           this.errorMessage.set(message);
-          this.isGenerating.set(false);
-        },
-        complete: () => {
-          this.isGenerating.set(false);
-          this.activeStreamSubscription = null;
         },
       });
   }
