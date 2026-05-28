@@ -1,0 +1,54 @@
+<main class="generator" aria-labelledby="generator-title">
+  <section class="generator__panel">
+    <h1 id="generator-title">Build a tailored cover letter</h1>
+
+    <form class="generator__form" (ngSubmit)="onGenerate()" novalidate>
+      <div class="field">
+        <label class="field__label" for="resume-upload">Resume file</label>
+        <input
+          id="resume-upload"
+          class="field__control"
+          type="file"
+          accept=".pdf"
+          aria-describedby="selected-resume"
+          (change)="onFileSelected($event)"
+        />
+        <p id="selected-resume" class="field__meta" aria-live="polite">{{ selectedFileName() }}</p>
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="job-description">Job description</label>
+        <textarea
+          id="job-description"
+          class="field__control field__control--textarea"
+          [formControl]="jobDescription"
+          rows="10"
+          placeholder="Paste the full job description here"
+          aria-describedby="job-description-error"
+        ></textarea>
+        @if (jobDescription.invalid && jobDescription.touched) {
+          <p id="job-description-error" class="field__error">Enter a job description.</p>
+        }
+      </div>
+
+      <button class="generator__button" type="submit" [disabled]="!canGenerate()">
+        Generate cover letter
+      </button>
+
+      @if (isGenerating()) {
+        <p class="field__meta" aria-live="polite">Generating cover letter...</p>
+      }
+
+      @if (errorMessage()) {
+        <p class="field__error" aria-live="polite">{{ errorMessage() }}</p>
+      }
+
+      @if (generatedText()) {
+        <section aria-label="Generated cover letter">
+          <h2>Generated text</h2>
+          <pre class="generated-output">{{ generatedText() }}</pre>
+        </section>
+      }
+    </form>
+  </section>
+</main>

@@ -1,17 +1,18 @@
 package io.samjingwen.gencoverletter.core;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
+@Slf4j
 @Service
+@RequiredArgsConstructor
 public class CoverLetterGenerator {
 
   private final ChatClient chatClient;
-
-  public CoverLetterGenerator(ChatClient.Builder chatClientBuilder) {
-    this.chatClient = chatClientBuilder.build();
-  }
 
   public Flux<String> generate(String resumeText, String jobDescription) {
     return chatClient.prompt().user(buildPrompt(resumeText, jobDescription)).stream().content();
